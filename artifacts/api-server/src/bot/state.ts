@@ -19,7 +19,13 @@ export type AdminStep =
   | "create_promo_wait_uses"
   | "broadcast_wait_message"
   | "topup_wait_user_id"
-  | "topup_wait_amount";
+  | "topup_wait_amount"
+  | "del_category_wait_id"
+  | "del_category_wait_confirm"
+  | "del_tier_wait_product"
+  | "del_tier_wait_id"
+  | "del_keys_wait_product"
+  | "del_keys_wait_tier";
 
 export type UserStep =
   | "idle"

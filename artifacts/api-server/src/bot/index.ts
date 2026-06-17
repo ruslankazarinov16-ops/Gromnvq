@@ -89,34 +89,34 @@ export function startBot() {
       }
 
       switch (msg.text) {
-        case "🎮 Каталог":
+        case "🕹 Каталог":
           await handleCatalog(bot, msg);
           break;
-        case "📰 Новости":
+        case "📡 Новости":
           await bot.sendMessage(
             msg.chat.id,
-            `📰 <b>Наши каналы с новостями:</b>\n\n📢 Основной канал:\nhttps://t.me/GromVMagic\n\n📢 Резервный канал:\nhttps://t.me/MagicVgromV2`,
+            `📡 <b>Наши каналы с новостями:</b>\n\n📢 Основной канал:\nhttps://t.me/GromVMagic\n\n📢 Резервный канал:\nhttps://t.me/MagicVgromV2`,
             { parse_mode: "HTML", reply_markup: mainKeyboard }
           );
           break;
-        case "⭐️ Отзывы":
+        case "💫 Отзывы":
           await bot.sendMessage(
             msg.chat.id,
-            `⭐️ <b>Отзывы наших клиентов:</b>\n\nhttps://t.me/otzivmagich`,
+            `💫 <b>Отзывы наших клиентов:</b>\n\nhttps://t.me/otzivmagich`,
             { parse_mode: "HTML", reply_markup: mainKeyboard }
           );
           break;
-        case "🛒 Как купить":
+        case "📖 Как купить":
           await bot.sendMessage(
             msg.chat.id,
-            `🛒 <b>Как купить:</b>\n\nПодробная инструкция по покупке:\nhttps://t.me/YRSinf`,
+            `📖 <b>Как купить:</b>\n\nПодробная инструкция по покупке:\nhttps://t.me/YRSinf`,
             { parse_mode: "HTML", reply_markup: mainKeyboard }
           );
           break;
-        case "👤 Мой кабинет":
+        case "💎 Мой кабинет":
           await handleCabinet(bot, msg);
           break;
-        case "🆘 Поддержка":
+        case "🎧 Поддержка":
           await handleSupportStart(bot, msg);
           break;
         default:

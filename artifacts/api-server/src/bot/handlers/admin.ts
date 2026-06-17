@@ -1,5 +1,5 @@
 import TelegramBot from "node-telegram-bot-api";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db, schema } from "../db";
 import { adminKeyboard } from "../keyboards";
 import { getAdminState, setAdminState, clearAdminState } from "../state";
@@ -16,10 +16,10 @@ export async function isAdmin(userId: number): Promise<boolean> {
 export async function handleAdminPanel(bot: TelegramBot, msg: TelegramBot.Message) {
   const userId = msg.from!.id;
   if (!(await isAdmin(userId))) {
-    await bot.sendMessage(msg.chat.id, "❌ У вас нет доступа к панели администратора.");
+    await bot.sendMessage(msg.chat.id, "⛔️ У вас нет доступа к панели администратора.");
     return;
   }
-  await bot.sendMessage(msg.chat.id, "🔧 <b>Панель администратора</b>\n\nВыберите действие:", {
+  await bot.sendMessage(msg.chat.id, "⚙️ <b>Панель администратора</b>\n\nВыберите действие:", {
     parse_mode: "HTML",
     reply_markup: adminKeyboard,
   });
@@ -28,12 +28,17 @@ export async function handleAdminPanel(bot: TelegramBot, msg: TelegramBot.Messag
 export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.CallbackQuery) {
   const userId = query.from.id;
   if (!(await isAdmin(userId))) {
-    await bot.answerCallbackQuery(query.id, { text: "❌ Нет доступа" });
+    await bot.answerCallbackQuery(query.id, { text: "⛔️ Нет доступа" });
     return;
   }
 
   const data = query.data!;
   const chatId = query.message!.chat.id;
+
+  if (data === "admin_noop") {
+    await bot.answerCallbackQuery(query.id);
+    return;
+  }
 
   await bot.answerCallbackQuery(query.id);
 
@@ -45,48 +50,48 @@ export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.C
 
     case "admin_add_category":
       setAdminState(userId, "add_category_wait_name");
-      await bot.sendMessage(chatId, "📂 Введите название новой категории (игры):");
+      await bot.sendMessage(chatId, "➕ Введите название новой категории (игры):");
       break;
 
     case "admin_add_product": {
       const cats = await db.select().from(schema.categoriesTable);
       if (cats.length === 0) {
-        await bot.sendMessage(chatId, "❌ Сначала создайте хотя бы одну категорию.");
+        await bot.sendMessage(chatId, "⚠️ Сначала создайте хотя бы одну категорию.");
         return;
       }
       const list = cats.map((c) => `${c.id}: ${c.name}`).join("\n");
       setAdminState(userId, "add_product_wait_category");
-      await bot.sendMessage(chatId, `🎮 Доступные категории:\n${list}\n\nВведите ID категории:`);
+      await bot.sendMessage(chatId, `🕹 Доступные категории:\n${list}\n\nВведите ID категории:`);
       break;
     }
 
     case "admin_add_tier": {
       const prods = await db.select().from(schema.productsTable);
       if (prods.length === 0) {
-        await bot.sendMessage(chatId, "❌ Сначала создайте хотя бы один продукт.");
+        await bot.sendMessage(chatId, "⚠️ Сначала создайте хотя бы один продукт.");
         return;
       }
       const list = prods.map((p) => `${p.id}: ${p.name}`).join("\n");
       setAdminState(userId, "add_tier_wait_product");
-      await bot.sendMessage(chatId, `💲 <b>Добавить тариф</b>\n\nДоступные продукты:\n${list}\n\nВведите ID продукта:`, { parse_mode: "HTML" });
+      await bot.sendMessage(chatId, `💎 <b>Добавить тариф</b>\n\nДоступные продукты:\n${list}\n\nВведите ID продукта:`, { parse_mode: "HTML" });
       break;
     }
 
     case "admin_add_key": {
       const prods = await db.select().from(schema.productsTable);
       if (prods.length === 0) {
-        await bot.sendMessage(chatId, "❌ Сначала создайте хотя бы один продукт.");
+        await bot.sendMessage(chatId, "⚠️ Сначала создайте хотя бы один продукт.");
         return;
       }
       const list = prods.map((p) => `${p.id}: ${p.name}`).join("\n");
       setAdminState(userId, "add_key_wait_product");
-      await bot.sendMessage(chatId, `📦 Доступные продукты:\n${list}\n\nВведите ID продукта:`);
+      await bot.sendMessage(chatId, `🔑 Доступные продукты:\n${list}\n\nВведите ID продукта:`);
       break;
     }
 
     case "admin_ban_user":
       setAdminState(userId, "ban_user_wait_id");
-      await bot.sendMessage(chatId, "🚫 Введите Telegram ID пользователя для блокировки:");
+      await bot.sendMessage(chatId, "🚫 Введите Telegram ID пользователя для блокировки/разблокировки:");
       break;
 
     case "admin_create_promo":
@@ -139,6 +144,56 @@ export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.C
       await bot.sendMessage(chatId, "📢 Введите текст рассылки (поддерживается HTML):");
       break;
 
+    // ─── Удаление ────────────────────────────────────────────────────────────
+
+    case "admin_del_category": {
+      const cats = await db.select().from(schema.categoriesTable);
+      if (cats.length === 0) {
+        await bot.sendMessage(chatId, "📂 Категорий нет.");
+        return;
+      }
+      const list = cats.map((c) => `${c.id}: ${c.name}`).join("\n");
+      setAdminState(userId, "del_category_wait_id");
+      await bot.sendMessage(
+        chatId,
+        `🗑 <b>Удалить категорию</b>\n\nДоступные категории:\n${list}\n\n⚠️ <b>Внимание:</b> вместе с категорией удалятся все её продукты, тарифы и непроданные ключи.\n\nВведите ID категории:`,
+        { parse_mode: "HTML" }
+      );
+      break;
+    }
+
+    case "admin_del_tier": {
+      const prods = await db.select().from(schema.productsTable);
+      if (prods.length === 0) {
+        await bot.sendMessage(chatId, "🕹 Продуктов нет.");
+        return;
+      }
+      const list = prods.map((p) => `${p.id}: ${p.name}`).join("\n");
+      setAdminState(userId, "del_tier_wait_product");
+      await bot.sendMessage(
+        chatId,
+        `🗑 <b>Удалить тариф</b>\n\nДоступные продукты:\n${list}\n\n⚠️ Вместе с тарифом удалятся все его непроданные ключи.\n\nВведите ID продукта:`,
+        { parse_mode: "HTML" }
+      );
+      break;
+    }
+
+    case "admin_del_keys": {
+      const prods = await db.select().from(schema.productsTable);
+      if (prods.length === 0) {
+        await bot.sendMessage(chatId, "🕹 Продуктов нет.");
+        return;
+      }
+      const list = prods.map((p) => `${p.id}: ${p.name}`).join("\n");
+      setAdminState(userId, "del_keys_wait_product");
+      await bot.sendMessage(
+        chatId,
+        `🗑 <b>Удалить ключи</b>\n\nДоступные продукты:\n${list}\n\nВведите ID продукта:`,
+        { parse_mode: "HTML" }
+      );
+      break;
+    }
+
     default:
       break;
   }
@@ -155,15 +210,18 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
   const chatId = msg.chat.id;
 
   switch (state.step) {
+
+    // ─── Добавление ──────────────────────────────────────────────────────────
+
     case "add_admin_wait_id": {
       const targetId = parseInt(text.trim(), 10);
       if (isNaN(targetId)) {
-        await bot.sendMessage(chatId, "❌ Неверный ID. Введите числовой Telegram ID:");
+        await bot.sendMessage(chatId, "⚠️ Неверный ID. Введите числовой Telegram ID:");
         return true;
       }
       const existing = await db.select().from(schema.usersTable).where(eq(schema.usersTable.id, targetId)).limit(1);
       if (!existing[0]) {
-        await bot.sendMessage(chatId, "❌ Пользователь не найден. Он должен сначала написать боту.");
+        await bot.sendMessage(chatId, "⚠️ Пользователь не найден. Он должен сначала написать боту.");
         clearAdminState(userId);
         return true;
       }
@@ -175,7 +233,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
 
     case "add_category_wait_name":
       setAdminState(userId, "add_category_wait_desc", { name: text });
-      await bot.sendMessage(chatId, "📝 Введите описание категории (или отправьте «-» чтобы пропустить):");
+      await bot.sendMessage(chatId, "📝 Введите описание категории (или «-» чтобы пропустить):");
       return true;
 
     case "add_category_wait_desc": {
@@ -190,12 +248,12 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "add_product_wait_category": {
       const catId = parseInt(text.trim(), 10);
       if (isNaN(catId)) {
-        await bot.sendMessage(chatId, "❌ Введите числовой ID:");
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID:");
         return true;
       }
       const cat = await db.select().from(schema.categoriesTable).where(eq(schema.categoriesTable.id, catId)).limit(1);
       if (!cat[0]) {
-        await bot.sendMessage(chatId, "❌ Категория не найдена. Введите правильный ID:");
+        await bot.sendMessage(chatId, "⚠️ Категория не найдена. Введите правильный ID:");
         return true;
       }
       setAdminState(userId, "add_product_wait_name", { categoryId: catId, categoryName: cat[0].name });
@@ -216,7 +274,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "add_product_wait_price": {
       const price = parseInt(text.trim(), 10);
       if (isNaN(price) || price <= 0) {
-        await bot.sendMessage(chatId, "❌ Введите корректную цену:");
+        await bot.sendMessage(chatId, "⚠️ Введите корректную цену:");
         return true;
       }
       const { categoryId, name, description } = state.data;
@@ -234,17 +292,17 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "add_tier_wait_product": {
       const prodId = parseInt(text.trim(), 10);
       if (isNaN(prodId)) {
-        await bot.sendMessage(chatId, "❌ Введите числовой ID продукта:");
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID продукта:");
         return true;
       }
       const prod = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
       if (!prod[0]) {
-        await bot.sendMessage(chatId, "❌ Продукт не найден.");
+        await bot.sendMessage(chatId, "⚠️ Продукт не найден.");
         clearAdminState(userId);
         return true;
       }
       setAdminState(userId, "add_tier_wait_name", { productId: prodId, productName: prod[0].name });
-      await bot.sendMessage(chatId, `💲 Введите название тарифа для <b>${prod[0].name}</b>:`, { parse_mode: "HTML" });
+      await bot.sendMessage(chatId, `💎 Введите название тарифа для <b>${prod[0].name}</b>:`, { parse_mode: "HTML" });
       return true;
     }
 
@@ -256,7 +314,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "add_tier_wait_price": {
       const price = parseInt(text.trim(), 10);
       if (isNaN(price) || price <= 0) {
-        await bot.sendMessage(chatId, "❌ Введите корректную цену:");
+        await bot.sendMessage(chatId, "⚠️ Введите корректную цену:");
         return true;
       }
       const { productId, productName, tierName } = state.data;
@@ -273,12 +331,12 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "add_key_wait_product": {
       const prodId = parseInt(text.trim(), 10);
       if (isNaN(prodId)) {
-        await bot.sendMessage(chatId, "❌ Введите числовой ID продукта:");
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID продукта:");
         return true;
       }
       const prod = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
       if (!prod[0]) {
-        await bot.sendMessage(chatId, "❌ Продукт не найден.");
+        await bot.sendMessage(chatId, "⚠️ Продукт не найден.");
         clearAdminState(userId);
         return true;
       }
@@ -297,14 +355,14 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "add_key_wait_tier": {
       const tierId = parseInt(text.trim(), 10);
       if (isNaN(tierId)) {
-        await bot.sendMessage(chatId, "❌ Введите числовой ID тарифа:");
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID тарифа:");
         return true;
       }
       let tierName = "";
       if (tierId > 0) {
         const tier = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.id, tierId)).limit(1);
         if (!tier[0]) {
-          await bot.sendMessage(chatId, "❌ Тариф не найден.");
+          await bot.sendMessage(chatId, "⚠️ Тариф не найден.");
           clearAdminState(userId);
           return true;
         }
@@ -320,7 +378,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
       const prodId = productId as number;
       const keys = text.split("\n").map((k) => k.trim()).filter(Boolean);
       if (keys.length === 0) {
-        await bot.sendMessage(chatId, "❌ Ключи не найдены. Введите хотя бы один ключ:");
+        await bot.sendMessage(chatId, "⚠️ Ключи не найдены. Введите хотя бы один ключ:");
         return true;
       }
       for (const key of keys) {
@@ -339,12 +397,12 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "ban_user_wait_id": {
       const targetId = parseInt(text.trim(), 10);
       if (isNaN(targetId)) {
-        await bot.sendMessage(chatId, "❌ Введите числовой ID:");
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID:");
         return true;
       }
       const existing = await db.select().from(schema.usersTable).where(eq(schema.usersTable.id, targetId)).limit(1);
       if (!existing[0]) {
-        await bot.sendMessage(chatId, "❌ Пользователь не найден.");
+        await bot.sendMessage(chatId, "⚠️ Пользователь не найден.");
         clearAdminState(userId);
         return true;
       }
@@ -369,7 +427,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "create_promo_wait_amount": {
       const amount = parseInt(text.trim(), 10);
       if (isNaN(amount) || amount <= 0) {
-        await bot.sendMessage(chatId, "❌ Введите корректную сумму:");
+        await bot.sendMessage(chatId, "⚠️ Введите корректную сумму:");
         return true;
       }
       setAdminState(userId, "create_promo_wait_uses", { ...state.data, amount });
@@ -380,7 +438,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
     case "create_promo_wait_uses": {
       const uses = parseInt(text.trim(), 10);
       if (isNaN(uses) || uses <= 0) {
-        await bot.sendMessage(chatId, "❌ Введите корректное число:");
+        await bot.sendMessage(chatId, "⚠️ Введите корректное число:");
         return true;
       }
       const { code, amount } = state.data;
@@ -399,7 +457,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
         );
       } catch {
         clearAdminState(userId);
-        await bot.sendMessage(chatId, "❌ Промокод с таким кодом уже существует.");
+        await bot.sendMessage(chatId, "⚠️ Промокод с таким кодом уже существует.");
       }
       return true;
     }
@@ -419,6 +477,186 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
       }
       await bot.sendMessage(chatId, `📢 Рассылка завершена!\n✅ Доставлено: ${sent}\n❌ Ошибок: ${failed}`);
       logger.info({ sent, failed }, "Broadcast completed");
+      return true;
+    }
+
+    // ─── Удаление ────────────────────────────────────────────────────────────
+
+    case "del_category_wait_id": {
+      const catId = parseInt(text.trim(), 10);
+      if (isNaN(catId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID:");
+        return true;
+      }
+      const cat = await db.select().from(schema.categoriesTable).where(eq(schema.categoriesTable.id, catId)).limit(1);
+      if (!cat[0]) {
+        await bot.sendMessage(chatId, "⚠️ Категория не найдена.");
+        clearAdminState(userId);
+        return true;
+      }
+      setAdminState(userId, "del_category_wait_confirm", { catId, catName: cat[0].name });
+      await bot.sendMessage(
+        chatId,
+        `🗑 Удалить категорию <b>${cat[0].name}</b>?\n\nВсе продукты, тарифы и непроданные ключи этой категории будут удалены.\n\nВведите <b>ДА</b> для подтверждения:`,
+        { parse_mode: "HTML" }
+      );
+      return true;
+    }
+
+    case "del_category_wait_confirm": {
+      if (text.trim().toUpperCase() !== "ДА") {
+        clearAdminState(userId);
+        await bot.sendMessage(chatId, "❌ Удаление отменено.");
+        return true;
+      }
+      const { catId, catName } = state.data;
+      const products = await db.select().from(schema.productsTable).where(eq(schema.productsTable.categoryId, catId as number));
+
+      for (const prod of products) {
+        const tiers = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.productId, prod.id));
+        for (const tier of tiers) {
+          await db.delete(schema.keysTable).where(and(eq(schema.keysTable.tierId, tier.id), eq(schema.keysTable.isSold, false)));
+        }
+        await db.delete(schema.keysTable).where(and(eq(schema.keysTable.productId, prod.id), eq(schema.keysTable.isSold, false)));
+        await db.delete(schema.tiersTable).where(eq(schema.tiersTable.productId, prod.id));
+        await db.delete(schema.productsTable).where(eq(schema.productsTable.id, prod.id));
+      }
+      await db.delete(schema.categoriesTable).where(eq(schema.categoriesTable.id, catId as number));
+
+      clearAdminState(userId);
+      await bot.sendMessage(chatId, `✅ Категория <b>${catName}</b> и все связанные данные удалены.`, { parse_mode: "HTML" });
+      logger.info({ catId, catName }, "Category deleted by admin");
+      return true;
+    }
+
+    case "del_tier_wait_product": {
+      const prodId = parseInt(text.trim(), 10);
+      if (isNaN(prodId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID продукта:");
+        return true;
+      }
+      const prod = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
+      if (!prod[0]) {
+        await bot.sendMessage(chatId, "⚠️ Продукт не найден.");
+        clearAdminState(userId);
+        return true;
+      }
+      const tiers = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.productId, prodId));
+      if (tiers.length === 0) {
+        await bot.sendMessage(chatId, "⚠️ У этого продукта нет тарифов.");
+        clearAdminState(userId);
+        return true;
+      }
+      const list = tiers.map((t) => `${t.id}: ${t.name} (${t.price}₽)`).join("\n");
+      setAdminState(userId, "del_tier_wait_id", { productId: prodId, productName: prod[0].name });
+      await bot.sendMessage(chatId, `💎 Тарифы продукта <b>${prod[0].name}</b>:\n${list}\n\nВведите ID тарифа для удаления:`, { parse_mode: "HTML" });
+      return true;
+    }
+
+    case "del_tier_wait_id": {
+      const tierId = parseInt(text.trim(), 10);
+      if (isNaN(tierId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID:");
+        return true;
+      }
+      const tier = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.id, tierId)).limit(1);
+      if (!tier[0]) {
+        await bot.sendMessage(chatId, "⚠️ Тариф не найден.");
+        clearAdminState(userId);
+        return true;
+      }
+      const deletedKeys = await db
+        .delete(schema.keysTable)
+        .where(and(eq(schema.keysTable.tierId, tierId), eq(schema.keysTable.isSold, false)))
+        .returning();
+      await db.delete(schema.tiersTable).where(eq(schema.tiersTable.id, tierId));
+      clearAdminState(userId);
+      await bot.sendMessage(
+        chatId,
+        `✅ Тариф <b>${tier[0].name}</b> удалён.\n🔑 Удалено непроданных ключей: <b>${deletedKeys.length}</b>`,
+        { parse_mode: "HTML" }
+      );
+      logger.info({ tierId, tierName: tier[0].name, keysDeleted: deletedKeys.length }, "Tier deleted by admin");
+      return true;
+    }
+
+    case "del_keys_wait_product": {
+      const prodId = parseInt(text.trim(), 10);
+      if (isNaN(prodId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID продукта:");
+        return true;
+      }
+      const prod = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
+      if (!prod[0]) {
+        await bot.sendMessage(chatId, "⚠️ Продукт не найден.");
+        clearAdminState(userId);
+        return true;
+      }
+      const tiers = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.productId, prodId));
+      if (tiers.length > 0) {
+        const list = [`0: Все ключи продукта (без привязки к тарифу)`]
+          .concat(tiers.map((t) => `${t.id}: ${t.name} (${t.price}₽)`))
+          .join("\n");
+        setAdminState(userId, "del_keys_wait_tier", { productId: prodId, productName: prod[0].name });
+        await bot.sendMessage(
+          chatId,
+          `🔑 Выберите тариф для удаления ключей:\n${list}\n\nВведите ID тарифа (или 0 — удалить все ключи продукта без тарифа):`,
+          { parse_mode: "HTML" }
+        );
+      } else {
+        const deletedKeys = await db
+          .delete(schema.keysTable)
+          .where(and(eq(schema.keysTable.productId, prodId), eq(schema.keysTable.isSold, false)))
+          .returning();
+        clearAdminState(userId);
+        await bot.sendMessage(
+          chatId,
+          `✅ Удалено <b>${deletedKeys.length}</b> непроданных ключей продукта <b>${prod[0].name}</b>.`,
+          { parse_mode: "HTML" }
+        );
+        logger.info({ prodId, keysDeleted: deletedKeys.length }, "Keys deleted by admin");
+      }
+      return true;
+    }
+
+    case "del_keys_wait_tier": {
+      const { productId, productName } = state.data;
+      const tierId = parseInt(text.trim(), 10);
+      if (isNaN(tierId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID:");
+        return true;
+      }
+
+      let deletedKeys;
+      let label: string;
+
+      if (tierId === 0) {
+        deletedKeys = await db
+          .delete(schema.keysTable)
+          .where(and(eq(schema.keysTable.productId, productId as number), eq(schema.keysTable.isSold, false)))
+          .returning();
+        label = `продукта <b>${productName}</b>`;
+      } else {
+        const tier = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.id, tierId)).limit(1);
+        if (!tier[0]) {
+          await bot.sendMessage(chatId, "⚠️ Тариф не найден.");
+          clearAdminState(userId);
+          return true;
+        }
+        deletedKeys = await db
+          .delete(schema.keysTable)
+          .where(and(eq(schema.keysTable.tierId, tierId), eq(schema.keysTable.isSold, false)))
+          .returning();
+        label = `тарифа <b>${tier[0].name}</b>`;
+      }
+
+      clearAdminState(userId);
+      await bot.sendMessage(
+        chatId,
+        `✅ Удалено <b>${deletedKeys.length}</b> непроданных ключей ${label}.`,
+        { parse_mode: "HTML" }
+      );
+      logger.info({ productId, tierId, keysDeleted: deletedKeys.length }, "Keys deleted by admin");
       return true;
     }
 

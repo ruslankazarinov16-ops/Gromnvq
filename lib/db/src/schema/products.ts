@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, bigint, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { categoriesTable } from "./categories";
@@ -9,6 +9,7 @@ export const productsTable = pgTable("products", {
   name: text("name").notNull(),
   description: text("description"),
   price: integer("price").notNull(),
+  groupChatId: bigint("group_chat_id", { mode: "number" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

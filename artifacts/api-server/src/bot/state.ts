@@ -25,7 +25,13 @@ export type AdminStep =
   | "del_tier_wait_product"
   | "del_tier_wait_id"
   | "del_keys_wait_product"
-  | "del_keys_wait_tier";
+  | "del_keys_wait_tier"
+  | "edit_links_wait_value"
+  | "set_product_group_wait_id"
+  | "set_product_group_wait_chat"
+  | "set_tier_group_wait_product"
+  | "set_tier_group_wait_tier"
+  | "set_tier_group_wait_chat";
 
 export type UserStep =
   | "idle"

@@ -35,6 +35,10 @@ export const adminKeyboard: TelegramBot.InlineKeyboardMarkup = {
     [{ text: "🗑 Удалить категорию", callback_data: "admin_del_category" }],
     [{ text: "🗑 Удалить тариф", callback_data: "admin_del_tier" }],
     [{ text: "🗑 Удалить ключи продукта", callback_data: "admin_del_keys" }],
+    [{ text: "─────── Настройки ───────", callback_data: "admin_noop" }],
+    [{ text: "✏️ Изменить ссылки", callback_data: "admin_edit_links" }],
+    [{ text: "🔗 Группа для продукта", callback_data: "admin_set_product_group" }],
+    [{ text: "🔗 Группа для тарифа", callback_data: "admin_set_tier_group" }],
   ],
 };
 

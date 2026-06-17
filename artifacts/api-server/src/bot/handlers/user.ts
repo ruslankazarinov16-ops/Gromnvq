@@ -3,6 +3,7 @@ import { eq, and, isNull } from "drizzle-orm";
 import { db, schema } from "../db";
 import { mainKeyboard, cabinetKeyboard } from "../keyboards";
 import { getUserState, setUserState, clearUserState } from "../state";
+import { getSetting } from "../settings";
 import { logger } from "../../lib/logger";
 import { createInvoice } from "../../services/platega";
 
@@ -16,6 +17,22 @@ export async function ensureUser(msg: TelegramBot.Message) {
   }).onConflictDoNothing();
   const rows = await db.select().from(schema.usersTable).where(eq(schema.usersTable.id, userId)).limit(1);
   return rows[0];
+}
+
+async function sendInviteLink(bot: TelegramBot, chatId: number, groupChatId: number) {
+  try {
+    const inviteLink = await bot.createChatInviteLink(groupChatId, {
+      member_limit: 1,
+      expire_date: Math.floor(Date.now() / 1000) + 60 * 60 * 24,
+    });
+    await bot.sendMessage(
+      chatId,
+      `🔗 <b>Одноразовая ссылка на приватную группу с файлами:</b>\n\n${inviteLink.invite_link}\n\n<i>⚠️ Ссылка действует 24 часа и только для одного человека. Не передавайте её другим.</i>`,
+      { parse_mode: "HTML" }
+    );
+  } catch (err) {
+    logger.error({ err, groupChatId }, "Failed to create invite link");
+  }
 }
 
 export async function handleStart(bot: TelegramBot, msg: TelegramBot.Message) {
@@ -40,7 +57,7 @@ export async function handleCatalog(bot: TelegramBot, msg: TelegramBot.Message) 
   const buttons: TelegramBot.InlineKeyboardButton[][] = categories.map((c) => [
     { text: c.name, callback_data: `cat_${c.id}` },
   ]);
-  await bot.sendMessage(msg.chat.id, "🎮 <b>Выберите вашу игру:</b>", {
+  await bot.sendMessage(msg.chat.id, "🕹 <b>Выберите вашу игру:</b>", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: buttons },
   });
@@ -96,9 +113,9 @@ export async function handleProductCallback(bot: TelegramBot, query: TelegramBot
     );
 
     const header =
-      `🎮 <b>${p.name}</b>\n\n` +
+      `🕹 <b>${p.name}</b>\n\n` +
       (p.description ? `📝 ${p.description}\n\n` : "") +
-      `💲 <b>Выберите тариф:</b>`;
+      `💎 <b>Выберите тариф:</b>`;
 
     const buttons: TelegramBot.InlineKeyboardButton[][] = tierRows.map(({ tier, count }) => [
       {
@@ -122,7 +139,7 @@ export async function handleProductCallback(bot: TelegramBot, query: TelegramBot
 
     const count = availableKeys.length;
     const text =
-      `🎮 <b>${p.name}</b>\n\n` +
+      `🕹 <b>${p.name}</b>\n\n` +
       (p.description ? `📝 ${p.description}\n\n` : "") +
       `💰 Цена: <b>${p.price}₽</b>\n` +
       `🔑 Доступно ключей: <b>${count}</b>`;
@@ -165,8 +182,8 @@ export async function handleTierCallback(bot: TelegramBot, query: TelegramBot.Ca
   const t = tier[0];
   const count = available.length;
   const text =
-    `🎮 <b>${product[0]?.name ?? ""}</b>\n` +
-    `💲 Тариф: <b>${t.name}</b>\n\n` +
+    `🕹 <b>${product[0]?.name ?? ""}</b>\n` +
+    `💎 Тариф: <b>${t.name}</b>\n\n` +
     `💰 Цена: <b>${t.price}₽</b>\n` +
     `🔑 Доступно ключей: <b>${count}</b>`;
 
@@ -187,6 +204,7 @@ export async function handleTierCallback(bot: TelegramBot, query: TelegramBot.Ca
 
 export async function handleBuyTierCallback(bot: TelegramBot, query: TelegramBot.CallbackQuery, tierId: number) {
   const userId = query.from.id;
+  const chatId = query.message!.chat.id;
 
   const tier = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.id, tierId)).limit(1);
   if (!tier[0]) {
@@ -205,8 +223,8 @@ export async function handleBuyTierCallback(bot: TelegramBot, query: TelegramBot
   if (user[0].balance < tier[0].price) {
     await bot.answerCallbackQuery(query.id, { text: "❌ Недостаточно средств!" });
     await bot.sendMessage(
-      query.message!.chat.id,
-      `💸 Недостаточно средств!\n\nВаш баланс: <b>${user[0].balance}₽</b>\nЦена тарифа: <b>${tier[0].price}₽</b>\n\nПополните баланс в разделе «Мой кабинет».`,
+      chatId,
+      `💸 Недостаточно средств!\n\nВаш баланс: <b>${user[0].balance}₽</b>\nЦена тарифа: <b>${tier[0].price}₽</b>\n\nПополните баланс в разделе «💎 Мой кабинет».`,
       { parse_mode: "HTML" }
     );
     return;
@@ -227,8 +245,9 @@ export async function handleBuyTierCallback(bot: TelegramBot, query: TelegramBot
     .set({ isSold: true, soldTo: userId, soldAt: new Date() })
     .where(eq(schema.keysTable.id, availableKey[0].id));
 
+  const newBalance = user[0].balance - tier[0].price;
   await db.update(schema.usersTable)
-    .set({ balance: user[0].balance - tier[0].price })
+    .set({ balance: newBalance })
     .where(eq(schema.usersTable.id, userId));
 
   await db.insert(schema.purchasesTable).values({
@@ -240,14 +259,20 @@ export async function handleBuyTierCallback(bot: TelegramBot, query: TelegramBot
 
   await bot.answerCallbackQuery(query.id, { text: "✅ Покупка успешна!" });
   await bot.sendMessage(
-    query.message!.chat.id,
-    `✅ <b>Покупка успешна!</b>\n\n🎮 ${product[0]?.name ?? ""}\n💲 Тариф: ${tier[0].name}\n\n🔑 Ваш ключ:\n<code>${availableKey[0].keyValue}</code>\n\n💰 Остаток баланса: <b>${user[0].balance - tier[0].price}₽</b>`,
+    chatId,
+    `✅ <b>Покупка успешна!</b>\n\n🕹 ${product[0]?.name ?? ""}\n💎 Тариф: ${tier[0].name}\n\n🔑 Ваш ключ:\n<code>${availableKey[0].keyValue}</code>\n\n💰 Остаток баланса: <b>${newBalance}₽</b>`,
     { parse_mode: "HTML", reply_markup: mainKeyboard }
   );
+
+  const groupChatId = tier[0].groupChatId ?? product[0]?.groupChatId ?? null;
+  if (groupChatId) {
+    await sendInviteLink(bot, chatId, groupChatId);
+  }
 }
 
 export async function handleBuyCallback(bot: TelegramBot, query: TelegramBot.CallbackQuery, prodId: number) {
   const userId = query.from.id;
+  const chatId = query.message!.chat.id;
 
   const product = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
   if (!product[0]) {
@@ -264,8 +289,8 @@ export async function handleBuyCallback(bot: TelegramBot, query: TelegramBot.Cal
   if (user[0].balance < product[0].price) {
     await bot.answerCallbackQuery(query.id, { text: "❌ Недостаточно средств!" });
     await bot.sendMessage(
-      query.message!.chat.id,
-      `💸 Недостаточно средств!\n\nВаш баланс: <b>${user[0].balance}₽</b>\nЦена: <b>${product[0].price}₽</b>\n\nПополните баланс в разделе «Мой кабинет».`,
+      chatId,
+      `💸 Недостаточно средств!\n\nВаш баланс: <b>${user[0].balance}₽</b>\nЦена: <b>${product[0].price}₽</b>\n\nПополните баланс в разделе «💎 Мой кабинет».`,
       { parse_mode: "HTML" }
     );
     return;
@@ -286,8 +311,9 @@ export async function handleBuyCallback(bot: TelegramBot, query: TelegramBot.Cal
     .set({ isSold: true, soldTo: userId, soldAt: new Date() })
     .where(eq(schema.keysTable.id, availableKey[0].id));
 
+  const newBalance = user[0].balance - product[0].price;
   await db.update(schema.usersTable)
-    .set({ balance: user[0].balance - product[0].price })
+    .set({ balance: newBalance })
     .where(eq(schema.usersTable.id, userId));
 
   await db.insert(schema.purchasesTable).values({
@@ -299,10 +325,14 @@ export async function handleBuyCallback(bot: TelegramBot, query: TelegramBot.Cal
 
   await bot.answerCallbackQuery(query.id, { text: "✅ Покупка успешна!" });
   await bot.sendMessage(
-    query.message!.chat.id,
-    `✅ <b>Покупка успешна!</b>\n\n🎮 ${product[0].name}\n\n🔑 Ваш ключ:\n<code>${availableKey[0].keyValue}</code>\n\n💰 Остаток баланса: <b>${user[0].balance - product[0].price}₽</b>`,
+    chatId,
+    `✅ <b>Покупка успешна!</b>\n\n🕹 ${product[0].name}\n\n🔑 Ваш ключ:\n<code>${availableKey[0].keyValue}</code>\n\n💰 Остаток баланса: <b>${newBalance}₽</b>`,
     { parse_mode: "HTML", reply_markup: mainKeyboard }
   );
+
+  if (product[0].groupChatId) {
+    await sendInviteLink(bot, chatId, product[0].groupChatId);
+  }
 }
 
 export async function handleCabinet(bot: TelegramBot, msg: TelegramBot.Message) {
@@ -313,7 +343,7 @@ export async function handleCabinet(bot: TelegramBot, msg: TelegramBot.Message) 
   const u = user[0];
   await bot.sendMessage(
     msg.chat.id,
-    `👤 <b>Мой кабинет</b>\n\n🆔 ID: <code>${u.id}</code>\n💰 Баланс: <b>${u.balance}₽</b>`,
+    `💎 <b>Мой кабинет</b>\n\n🆔 ID: <code>${u.id}</code>\n💰 Баланс: <b>${u.balance}₽</b>`,
     { parse_mode: "HTML", reply_markup: cabinetKeyboard }
   );
 }
@@ -328,16 +358,16 @@ export async function handlePurchases(bot: TelegramBot, query: TelegramBot.Callb
     .where(eq(schema.purchasesTable.userId, userId));
 
   if (purchases.length === 0) {
-    await bot.sendMessage(query.message!.chat.id, "🛍 У вас пока нет покупок.");
+    await bot.sendMessage(query.message!.chat.id, "🛍️ У вас пока нет покупок.");
     return;
   }
 
   const lines = purchases.map(
-    (p, i) => `${i + 1}. 🎮 Продукт #${p.productId}\n🔑 <code>${p.keyValue}</code>\n💰 ${p.pricePaid}₽`
+    (p, i) => `${i + 1}. 🕹 Продукт #${p.productId}\n🔑 <code>${p.keyValue}</code>\n💰 ${p.pricePaid}₽`
   );
 
   const chunks: string[] = [];
-  let current = `🛍 <b>Ваши покупки (${purchases.length}):</b>\n\n`;
+  let current = `🛍️ <b>Ваши покупки (${purchases.length}):</b>\n\n`;
   for (const line of lines) {
     if ((current + line + "\n\n").length > 4000) {
       chunks.push(current);
@@ -357,7 +387,7 @@ export async function handleTopupStart(bot: TelegramBot, query: TelegramBot.Call
   setUserState(query.from.id, "topup_wait_amount");
   await bot.sendMessage(
     query.message!.chat.id,
-    `💰 <b>Пополнение баланса</b>\n\nВведите сумму в рублях (минимум 10₽):`,
+    `💳 <b>Пополнение баланса</b>\n\nВведите сумму в рублях (минимум 10₽):`,
     { parse_mode: "HTML" }
   );
 }
@@ -367,7 +397,7 @@ export async function handleTopupAmount(bot: TelegramBot, msg: TelegramBot.Messa
   const amount = parseInt(msg.text ?? "", 10);
 
   if (isNaN(amount) || amount < 10) {
-    await bot.sendMessage(msg.chat.id, "❌ Введите сумму не менее 10₽:");
+    await bot.sendMessage(msg.chat.id, "⚠️ Введите сумму не менее 10₽:");
     return;
   }
 

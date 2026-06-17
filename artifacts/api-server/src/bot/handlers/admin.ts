@@ -3,6 +3,7 @@ import { eq, and } from "drizzle-orm";
 import { db, schema } from "../db";
 import { adminKeyboard } from "../keyboards";
 import { getAdminState, setAdminState, clearAdminState } from "../state";
+import { getSetting, setSetting } from "../settings";
 import { logger } from "../../lib/logger";
 
 const SUPER_ADMIN_ID = 7085601013;
@@ -43,6 +44,9 @@ export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.C
   await bot.answerCallbackQuery(query.id);
 
   switch (data) {
+
+    // ─── Добавление ──────────────────────────────────────────────────────────
+
     case "admin_add_admin":
       setAdminState(userId, "add_admin_wait_id");
       await bot.sendMessage(chatId, "👑 Введите Telegram ID пользователя, которому хотите выдать права администратора:");
@@ -106,8 +110,7 @@ export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.C
         return;
       }
       const lines = promos.map(
-        (p) =>
-          `🎁 <code>${p.code}</code> — ${p.amount}₽ | Осталось: ${p.usesLeft} | ${p.isActive ? "✅ Активен" : "❌ Неактивен"}`
+        (p) => `🎁 <code>${p.code}</code> — ${p.amount}₽ | Осталось: ${p.usesLeft} | ${p.isActive ? "✅ Активен" : "❌ Неактивен"}`
       );
       await bot.sendMessage(chatId, `📋 <b>Промокоды:</b>\n\n${lines.join("\n")}`, { parse_mode: "HTML" });
       break;
@@ -120,8 +123,7 @@ export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.C
         return;
       }
       const lines = users.map(
-        (u) =>
-          `👤 ID: <code>${u.id}</code> | ${u.username ? "@" + u.username : u.firstName ?? "—"} | 💰${u.balance}₽${u.isBanned ? " | 🚫" : ""}${u.isAdmin ? " | 👑" : ""}`
+        (u) => `👤 ID: <code>${u.id}</code> | ${u.username ? "@" + u.username : u.firstName ?? "—"} | 💰${u.balance}₽${u.isBanned ? " | 🚫" : ""}${u.isAdmin ? " | 👑" : ""}`
       );
       const chunks: string[] = [];
       let current = `👥 <b>Пользователи (${users.length}):</b>\n\n`;
@@ -186,9 +188,86 @@ export async function handleAdminCallback(bot: TelegramBot, query: TelegramBot.C
       }
       const list = prods.map((p) => `${p.id}: ${p.name}`).join("\n");
       setAdminState(userId, "del_keys_wait_product");
+      await bot.sendMessage(chatId, `🗑 <b>Удалить ключи</b>\n\nДоступные продукты:\n${list}\n\nВведите ID продукта:`, { parse_mode: "HTML" });
+      break;
+    }
+
+    // ─── Настройки ───────────────────────────────────────────────────────────
+
+    case "admin_edit_links": {
+      const [n1, n2, reviews, howto] = await Promise.all([
+        getSetting("news_link_1"),
+        getSetting("news_link_2"),
+        getSetting("reviews_link"),
+        getSetting("howto_link"),
+      ]);
       await bot.sendMessage(
         chatId,
-        `🗑 <b>Удалить ключи</b>\n\nДоступные продукты:\n${list}\n\nВведите ID продукта:`,
+        `✏️ <b>Текущие ссылки:</b>\n\n📡 Новости (осн.): ${n1}\n📡 Новости (рез.): ${n2}\n💫 Отзывы: ${reviews}\n📖 Как купить: ${howto}\n\nВыберите ссылку для изменения:`,
+        {
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "📡 Новости (основной)", callback_data: "admin_edit_link_n1" }],
+              [{ text: "📡 Новости (резервный)", callback_data: "admin_edit_link_n2" }],
+              [{ text: "💫 Отзывы", callback_data: "admin_edit_link_reviews" }],
+              [{ text: "📖 Как купить", callback_data: "admin_edit_link_howto" }],
+            ],
+          },
+        }
+      );
+      break;
+    }
+
+    case "admin_edit_link_n1":
+      setAdminState(userId, "edit_links_wait_value", { key: "news_link_1", label: "Новости (основной)" });
+      await bot.sendMessage(chatId, "📡 Введите новую ссылку для <b>Новости (основной)</b>:", { parse_mode: "HTML" });
+      break;
+
+    case "admin_edit_link_n2":
+      setAdminState(userId, "edit_links_wait_value", { key: "news_link_2", label: "Новости (резервный)" });
+      await bot.sendMessage(chatId, "📡 Введите новую ссылку для <b>Новости (резервный)</b>:", { parse_mode: "HTML" });
+      break;
+
+    case "admin_edit_link_reviews":
+      setAdminState(userId, "edit_links_wait_value", { key: "reviews_link", label: "Отзывы" });
+      await bot.sendMessage(chatId, "💫 Введите новую ссылку для <b>Отзывы</b>:", { parse_mode: "HTML" });
+      break;
+
+    case "admin_edit_link_howto":
+      setAdminState(userId, "edit_links_wait_value", { key: "howto_link", label: "Как купить" });
+      await bot.sendMessage(chatId, "📖 Введите новую ссылку для <b>Как купить</b>:", { parse_mode: "HTML" });
+      break;
+
+    case "admin_set_product_group": {
+      const prods = await db.select().from(schema.productsTable);
+      if (prods.length === 0) {
+        await bot.sendMessage(chatId, "🕹 Продуктов нет.");
+        return;
+      }
+      const list = prods
+        .map((p) => `${p.id}: ${p.name}${p.groupChatId ? ` (группа: <code>${p.groupChatId}</code>)` : ""}`)
+        .join("\n");
+      setAdminState(userId, "set_product_group_wait_id");
+      await bot.sendMessage(
+        chatId,
+        `🔗 <b>Привязать группу к продукту</b>\n\nПродукты:\n${list}\n\nВведите ID продукта:\n\n<i>💡 Бот должен быть администратором в приватной группе. Chat ID обычно выглядит как -100xxxxxxxxxx.</i>`,
+        { parse_mode: "HTML" }
+      );
+      break;
+    }
+
+    case "admin_set_tier_group": {
+      const prods = await db.select().from(schema.productsTable);
+      if (prods.length === 0) {
+        await bot.sendMessage(chatId, "🕹 Продуктов нет.");
+        return;
+      }
+      const list = prods.map((p) => `${p.id}: ${p.name}`).join("\n");
+      setAdminState(userId, "set_tier_group_wait_product");
+      await bot.sendMessage(
+        chatId,
+        `🔗 <b>Привязать группу к тарифу</b>\n\nПродукты:\n${list}\n\nВведите ID продукта:`,
         { parse_mode: "HTML" }
       );
       break;
@@ -511,7 +590,6 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
       }
       const { catId, catName } = state.data;
       const products = await db.select().from(schema.productsTable).where(eq(schema.productsTable.categoryId, catId as number));
-
       for (const prod of products) {
         const tiers = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.productId, prod.id));
         for (const tier of tiers) {
@@ -522,7 +600,6 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
         await db.delete(schema.productsTable).where(eq(schema.productsTable.id, prod.id));
       }
       await db.delete(schema.categoriesTable).where(eq(schema.categoriesTable.id, catId as number));
-
       clearAdminState(userId);
       await bot.sendMessage(chatId, `✅ Категория <b>${catName}</b> и все связанные данные удалены.`, { parse_mode: "HTML" });
       logger.info({ catId, catName }, "Category deleted by admin");
@@ -571,11 +648,7 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
         .returning();
       await db.delete(schema.tiersTable).where(eq(schema.tiersTable.id, tierId));
       clearAdminState(userId);
-      await bot.sendMessage(
-        chatId,
-        `✅ Тариф <b>${tier[0].name}</b> удалён.\n🔑 Удалено непроданных ключей: <b>${deletedKeys.length}</b>`,
-        { parse_mode: "HTML" }
-      );
+      await bot.sendMessage(chatId, `✅ Тариф <b>${tier[0].name}</b> удалён.\n🔑 Удалено непроданных ключей: <b>${deletedKeys.length}</b>`, { parse_mode: "HTML" });
       logger.info({ tierId, tierName: tier[0].name, keysDeleted: deletedKeys.length }, "Tier deleted by admin");
       return true;
     }
@@ -598,22 +671,14 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
           .concat(tiers.map((t) => `${t.id}: ${t.name} (${t.price}₽)`))
           .join("\n");
         setAdminState(userId, "del_keys_wait_tier", { productId: prodId, productName: prod[0].name });
-        await bot.sendMessage(
-          chatId,
-          `🔑 Выберите тариф для удаления ключей:\n${list}\n\nВведите ID тарифа (или 0 — удалить все ключи продукта без тарифа):`,
-          { parse_mode: "HTML" }
-        );
+        await bot.sendMessage(chatId, `🔑 Выберите тариф для удаления ключей:\n${list}\n\nВведите ID тарифа (или 0 — удалить все ключи без тарифа):`, { parse_mode: "HTML" });
       } else {
         const deletedKeys = await db
           .delete(schema.keysTable)
           .where(and(eq(schema.keysTable.productId, prodId), eq(schema.keysTable.isSold, false)))
           .returning();
         clearAdminState(userId);
-        await bot.sendMessage(
-          chatId,
-          `✅ Удалено <b>${deletedKeys.length}</b> непроданных ключей продукта <b>${prod[0].name}</b>.`,
-          { parse_mode: "HTML" }
-        );
+        await bot.sendMessage(chatId, `✅ Удалено <b>${deletedKeys.length}</b> непроданных ключей продукта <b>${prod[0].name}</b>.`, { parse_mode: "HTML" });
         logger.info({ prodId, keysDeleted: deletedKeys.length }, "Keys deleted by admin");
       }
       return true;
@@ -626,10 +691,8 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
         await bot.sendMessage(chatId, "⚠️ Введите числовой ID:");
         return true;
       }
-
       let deletedKeys;
       let label: string;
-
       if (tierId === 0) {
         deletedKeys = await db
           .delete(schema.keysTable)
@@ -649,14 +712,132 @@ export async function handleAdminMessage(bot: TelegramBot, msg: TelegramBot.Mess
           .returning();
         label = `тарифа <b>${tier[0].name}</b>`;
       }
+      clearAdminState(userId);
+      await bot.sendMessage(chatId, `✅ Удалено <b>${deletedKeys.length}</b> непроданных ключей ${label}.`, { parse_mode: "HTML" });
+      logger.info({ productId, tierId, keysDeleted: deletedKeys.length }, "Keys deleted by admin");
+      return true;
+    }
 
+    // ─── Настройки ───────────────────────────────────────────────────────────
+
+    case "edit_links_wait_value": {
+      const { key, label } = state.data;
+      const url = text.trim();
+      if (!url.startsWith("http")) {
+        await bot.sendMessage(chatId, "⚠️ Введите корректную ссылку (должна начинаться с http):");
+        return true;
+      }
+      await setSetting(key as string, url);
+      clearAdminState(userId);
+      await bot.sendMessage(chatId, `✅ Ссылка «${label}» обновлена:\n${url}`, { parse_mode: "HTML" });
+      return true;
+    }
+
+    case "set_product_group_wait_id": {
+      const prodId = parseInt(text.trim(), 10);
+      if (isNaN(prodId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID продукта:");
+        return true;
+      }
+      const prod = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
+      if (!prod[0]) {
+        await bot.sendMessage(chatId, "⚠️ Продукт не найден.");
+        clearAdminState(userId);
+        return true;
+      }
+      setAdminState(userId, "set_product_group_wait_chat", { productId: prodId, productName: prod[0].name });
+      await bot.sendMessage(
+        chatId,
+        `🔗 Введите Chat ID приватной группы для продукта <b>${prod[0].name}</b>:\n\n<i>Узнать Chat ID: добавьте @userinfobot в группу и он покажет ID.\nОбычно выглядит как -100xxxxxxxxxx</i>`,
+        { parse_mode: "HTML" }
+      );
+      return true;
+    }
+
+    case "set_product_group_wait_chat": {
+      const chatIdRaw = parseInt(text.trim(), 10);
+      if (isNaN(chatIdRaw)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой Chat ID:");
+        return true;
+      }
+      const { productId, productName } = state.data;
+      await db.update(schema.productsTable)
+        .set({ groupChatId: chatIdRaw })
+        .where(eq(schema.productsTable.id, productId as number));
       clearAdminState(userId);
       await bot.sendMessage(
         chatId,
-        `✅ Удалено <b>${deletedKeys.length}</b> непроданных ключей ${label}.`,
+        `✅ Приватная группа <code>${chatIdRaw}</code> привязана к продукту <b>${productName}</b>.\n\n🔗 Покупатель будет получать одноразовую ссылку-приглашение после каждой покупки.`,
         { parse_mode: "HTML" }
       );
-      logger.info({ productId, tierId, keysDeleted: deletedKeys.length }, "Keys deleted by admin");
+      logger.info({ productId, groupChatId: chatIdRaw }, "Product group set by admin");
+      return true;
+    }
+
+    case "set_tier_group_wait_product": {
+      const prodId = parseInt(text.trim(), 10);
+      if (isNaN(prodId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID продукта:");
+        return true;
+      }
+      const prod = await db.select().from(schema.productsTable).where(eq(schema.productsTable.id, prodId)).limit(1);
+      if (!prod[0]) {
+        await bot.sendMessage(chatId, "⚠️ Продукт не найден.");
+        clearAdminState(userId);
+        return true;
+      }
+      const tiers = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.productId, prodId));
+      if (tiers.length === 0) {
+        await bot.sendMessage(chatId, "⚠️ У этого продукта нет тарифов.");
+        clearAdminState(userId);
+        return true;
+      }
+      const list = tiers
+        .map((t) => `${t.id}: ${t.name}${t.groupChatId ? ` (группа: <code>${t.groupChatId}</code>)` : ""}`)
+        .join("\n");
+      setAdminState(userId, "set_tier_group_wait_tier", { productId: prodId, productName: prod[0].name });
+      await bot.sendMessage(chatId, `💎 Тарифы продукта <b>${prod[0].name}</b>:\n${list}\n\nВведите ID тарифа:`, { parse_mode: "HTML" });
+      return true;
+    }
+
+    case "set_tier_group_wait_tier": {
+      const tierId = parseInt(text.trim(), 10);
+      if (isNaN(tierId)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой ID тарифа:");
+        return true;
+      }
+      const tier = await db.select().from(schema.tiersTable).where(eq(schema.tiersTable.id, tierId)).limit(1);
+      if (!tier[0]) {
+        await bot.sendMessage(chatId, "⚠️ Тариф не найден.");
+        clearAdminState(userId);
+        return true;
+      }
+      setAdminState(userId, "set_tier_group_wait_chat", { ...state.data, tierId, tierName: tier[0].name });
+      await bot.sendMessage(
+        chatId,
+        `🔗 Введите Chat ID приватной группы для тарифа <b>${tier[0].name}</b>:`,
+        { parse_mode: "HTML" }
+      );
+      return true;
+    }
+
+    case "set_tier_group_wait_chat": {
+      const chatIdRaw = parseInt(text.trim(), 10);
+      if (isNaN(chatIdRaw)) {
+        await bot.sendMessage(chatId, "⚠️ Введите числовой Chat ID:");
+        return true;
+      }
+      const { tierId, tierName } = state.data;
+      await db.update(schema.tiersTable)
+        .set({ groupChatId: chatIdRaw })
+        .where(eq(schema.tiersTable.id, tierId as number));
+      clearAdminState(userId);
+      await bot.sendMessage(
+        chatId,
+        `✅ Приватная группа <code>${chatIdRaw}</code> привязана к тарифу <b>${tierName}</b>.`,
+        { parse_mode: "HTML" }
+      );
+      logger.info({ tierId, groupChatId: chatIdRaw }, "Tier group set by admin");
       return true;
     }
 

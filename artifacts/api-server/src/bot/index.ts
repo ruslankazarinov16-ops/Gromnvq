@@ -1,6 +1,7 @@
 import TelegramBot from "node-telegram-bot-api";
 import { logger } from "../lib/logger";
 import { mainKeyboard } from "./keyboards";
+import { getSetting } from "./settings";
 import {
   ensureUser,
   handleStart,
@@ -19,7 +20,7 @@ import {
 } from "./handlers/user";
 import { handleAdminPanel, handleAdminCallback, handleAdminMessage } from "./handlers/admin";
 import { handleSupportStart, handleSupportMessage, handleAdminSupportReply } from "./handlers/support";
-import { getUserState, clearUserState } from "./state";
+import { getUserState } from "./state";
 import { registerBot } from "../routes/platega-webhook";
 
 export function startBot() {
@@ -92,27 +93,33 @@ export function startBot() {
         case "🕹 Каталог":
           await handleCatalog(bot, msg);
           break;
-        case "📡 Новости":
+        case "📡 Новости": {
+          const [n1, n2] = await Promise.all([getSetting("news_link_1"), getSetting("news_link_2")]);
           await bot.sendMessage(
             msg.chat.id,
-            `📡 <b>Наши каналы с новостями:</b>\n\n📢 Основной канал:\nhttps://t.me/GromVMagic\n\n📢 Резервный канал:\nhttps://t.me/MagicVgromV2`,
+            `📡 <b>Наши каналы с новостями:</b>\n\n📢 Основной канал:\n${n1}\n\n📢 Резервный канал:\n${n2}`,
             { parse_mode: "HTML", reply_markup: mainKeyboard }
           );
           break;
-        case "💫 Отзывы":
+        }
+        case "💫 Отзывы": {
+          const link = await getSetting("reviews_link");
           await bot.sendMessage(
             msg.chat.id,
-            `💫 <b>Отзывы наших клиентов:</b>\n\nhttps://t.me/otzivmagich`,
+            `💫 <b>Отзывы наших клиентов:</b>\n\n${link}`,
             { parse_mode: "HTML", reply_markup: mainKeyboard }
           );
           break;
-        case "📖 Как купить":
+        }
+        case "📖 Как купить": {
+          const link = await getSetting("howto_link");
           await bot.sendMessage(
             msg.chat.id,
-            `📖 <b>Как купить:</b>\n\nПодробная инструкция по покупке:\nhttps://t.me/YRSinf`,
+            `📖 <b>Как купить:</b>\n\nПодробная инструкция по покупке:\n${link}`,
             { parse_mode: "HTML", reply_markup: mainKeyboard }
           );
           break;
+        }
         case "💎 Мой кабинет":
           await handleCabinet(bot, msg);
           break;
